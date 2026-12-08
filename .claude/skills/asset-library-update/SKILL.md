@@ -7,7 +7,7 @@ description: Update the MaintainX Webflow /asset-library page from a new "Asset 
 
 `assets.html` in this repo is what https://www.getmaintainx.com/asset-library loads (Webflow fetches it from `main` on GitHub raw). **Anything merged to `main` goes live**, so every update goes through a pull request. Never push to `main`.
 
-`assets_V2.html` feeds /asset-library-2 and is NOT built by this skill. Leave it alone.
+`assets_V2.html` feeds /asset-library-2 and is built by the separate `asset-library-2-update` skill. Leave it alone here.
 
 ## Input
 The **"Asset Hub URLs (Current)"** tab of the Asset Hub - All URLs sheet (https://docs.google.com/spreadsheets/d/1dKaPRlgJLcyn2x8cqih2yAlLdKn3sD1d_B5szSpfJYo), exported as CSV (File > Download > Comma-separated values, with that tab open). The tab must be the full list, not only new or orphaned rows. Columns: URL, Title, Asset Package, OEM. If the user gives a sheet link instead of a CSV, ask them to export the Current tab; do not guess a tab.

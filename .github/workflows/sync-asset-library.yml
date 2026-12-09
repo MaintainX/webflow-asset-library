@@ -1,0 +1,74 @@
+name: Sync asset library from Asset Hub sheet
+
+# Reads the two "Current" tabs, rebuilds assets.html / assets_V2.html, and opens a PR.
+# A target is skipped (main is left untouched) if the sheet read fails or build_assets.py's 10% drop guard trips.
+# The PR is left open for a human to review and merge.
+on:
+  schedule:
+    - cron: "0 14 * * *"
+  workflow_dispatch:
+
+concurrency: sync-asset-library
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+      GH_TOKEN: ${{ github.token }}
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+    steps:
+      - name: Check secrets
+        run: |
+          if [ -z "$GOOGLE_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::notice::GOOGLE_SERVICE_ACCOUNT_JSON is not set; nothing to do."
+            echo "SKIP=1" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/checkout@v4
+        if: env.SKIP != '1'
+
+      - uses: actions/setup-python@v5
+        if: env.SKIP != '1'
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        if: env.SKIP != '1'
+        run: pip install google-auth requests
+
+      - name: Sync each target
+        if: env.SKIP != '1'
+        run: |
+          git config user.name "asset-library-bot"
+          git config user.email "asset-library-bot@users.noreply.github.com"
+          : > "$RUNNER_TEMP/failures.txt"
+          sync() {  # <target> <tab> <file> <branch slug> <commit message>
+            target=$1; tab=$2; file=$3; slug=$4; msg=$5
+            csv="$RUNNER_TEMP/$target.csv"
+            if ! python3 sync_sheet.py "$tab" "$csv"; then echo "$file: sheet read failed or tab empty" >> "$RUNNER_TEMP/failures.txt"; return; fi
+            if ! python3 build_assets.py "$csv" --target "$target"; then echo "$file: build refused (>10% drop or bad CSV); kept the last good file" >> "$RUNNER_TEMP/failures.txt"; git checkout -- "$file"; return; fi
+            if git diff --quiet -- "$file"; then echo "$file: no change"; return; fi
+            branch="$slug-$(date -u +%Y-%m-%d-%H%M)"
+            git checkout -q -b "$branch"
+            git add "$file"
+            git commit -q -m "$msg"
+            git push -q origin "$branch"
+            gh pr create --base main --head "$branch" --title "$msg" --body "Automated sync from the Asset Hub sheet (tab: $tab). build_assets.py's 10% drop guard passed. Review the summary in the run log, then merge."
+            git checkout -q main
+          }
+          sync main "Asset Hub URLs (Current)" assets.html asset-library-sync "Update asset library from Asset Hub sheet."
+          sync v2 "Asset Library 2 (Current)" assets_V2.html asset-library-2-sync "Update assets_V2.html from Asset Library 2 sheet."
+          cat "$RUNNER_TEMP/failures.txt"
+          [ ! -s "$RUNNER_TEMP/failures.txt" ]
+
+      - name: Alert on failure
+        if: failure() && env.SLACK_WEBHOOK_URL != ''
+        run: |
+          text="Asset library sync needs attention: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [ -s "$RUNNER_TEMP/failures.txt" ]; then text="$text"$'\n'"$(cat "$RUNNER_TEMP/failures.txt")"; fi
+          curl -sf -X POST -H 'Content-type: application/json' --data "$(python3 -c 'import json,sys;print(json.dumps({"text":sys.argv[1]}))' "$text")" "$SLACK_WEBHOOK_URL"

@@ -32,12 +32,15 @@ def fetch(tab):
 
 def check(rows):
     """Return an error string if the rows can't be a real export, else None."""
-    if len(rows) < 2:
+    if not rows:
         return "tab has no data rows"
     head = [h.strip().lower() for h in rows[0]]
     missing = [h for h in HEADERS if h not in head]
     if missing:
         return f"header row is missing {missing}; got {rows[0]}"
+    iu = head.index("url")
+    if not any(len(r) > iu and r[iu].strip() for r in rows[1:]):  # notes in other columns don't count as data
+        return "tab has no data rows"
     return None
 
 

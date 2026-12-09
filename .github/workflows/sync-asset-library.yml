@@ -2,7 +2,7 @@ name: Sync asset library from Asset Hub sheet
 
 # Reads the two "Current" tabs, rebuilds assets.html / assets_V2.html, and opens a PR.
 # A target is skipped (main is left untouched) if the sheet read fails or build_assets.py's 10% drop guard trips.
-# The PR is merged by the bot token when branch protection allows it; otherwise it stays open for a human.
+# The PR is left open for a human to review and merge.
 on:
   schedule:
     - cron: "0 14 * * *"
@@ -11,27 +11,26 @@ on:
 concurrency: sync-asset-library
 
 permissions:
-  contents: read
+  contents: write
+  pull-requests: write
 
 jobs:
   sync:
     runs-on: ubuntu-latest
     env:
       GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
-      GH_TOKEN: ${{ secrets.ASSET_LIBRARY_BOT_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
     steps:
       - name: Check secrets
         run: |
-          if [ -z "$GOOGLE_SERVICE_ACCOUNT_JSON" ] || [ -z "$GH_TOKEN" ]; then
-            echo "::notice::GOOGLE_SERVICE_ACCOUNT_JSON or ASSET_LIBRARY_BOT_TOKEN is not set; nothing to do."
+          if [ -z "$GOOGLE_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::notice::GOOGLE_SERVICE_ACCOUNT_JSON is not set; nothing to do."
             echo "SKIP=1" >> "$GITHUB_ENV"
           fi
 
       - uses: actions/checkout@v4
         if: env.SKIP != '1'
-        with:
-          token: ${{ secrets.ASSET_LIBRARY_BOT_TOKEN }}
 
       - uses: actions/setup-python@v5
         if: env.SKIP != '1'
@@ -59,8 +58,7 @@ jobs:
             git add "$file"
             git commit -q -m "$msg"
             git push -q origin "$branch"
-            pr=$(gh pr create --base main --head "$branch" --title "$msg" --body "Automated sync from the Asset Hub sheet (tab: $tab). build_assets.py's 10% drop guard passed.")
-            if ! gh pr merge "$pr" --squash --delete-branch; then echo "$file: PR opened but not merged (review required?): $pr" >> "$RUNNER_TEMP/failures.txt"; fi
+            gh pr create --base main --head "$branch" --title "$msg" --body "Automated sync from the Asset Hub sheet (tab: $tab). build_assets.py's 10% drop guard passed. Review the summary in the run log, then merge."
             git checkout -q main
           }
           sync main "Asset Hub URLs (Current)" assets.html asset-library-sync "Update asset library from Asset Hub sheet."
